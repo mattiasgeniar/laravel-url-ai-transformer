@@ -7,14 +7,16 @@ use Prism\Prism\Facades\Prism;
 use Prism\Prism\Text\Response;
 use Prism\Prism\ValueObjects\Meta;
 use Prism\Prism\ValueObjects\Usage;
+use Spatie\LaravelUrlAiTransformer\Exceptions\InvalidTransformationResult;
 use Spatie\LaravelUrlAiTransformer\Models\TransformationResult;
 use Spatie\LaravelUrlAiTransformer\Transformers\LdJsonTransformer;
 
-it('can transform content to ld+json using prism', function () {
+function fakePrismText(string $text): void
+{
     Prism::fake([
         new Response(
             steps: collect(),
-            text: '{"@context": "https://schema.org", "@type": "WebPage", "name": "Hello World"}',
+            text: $text,
             finishReason: FinishReason::Stop,
             toolCalls: [],
             toolResults: [],
@@ -23,8 +25,12 @@ it('can transform content to ld+json using prism', function () {
             messages: collect(),
         ),
     ]);
+}
 
+function transformLdJson(): LdJsonTransformer
+{
     $transformer = new LdJsonTransformer;
+
     $transformer->setTransformationProperties(
         'https://example.com',
         '<html lang=""><body><h1>Hello World</h1></body></html>',
@@ -33,6 +39,25 @@ it('can transform content to ld+json using prism', function () {
 
     $transformer->transform();
 
-    expect($transformer->transformationResult->result)
+    return $transformer;
+}
+
+it('can transform content to ld+json using prism', function () {
+    fakePrismText('{"@context": "https://schema.org", "@type": "WebPage", "name": "Hello World"}');
+
+    expect(transformLdJson()->transformationResult->result)
         ->toBe('{"@context": "https://schema.org", "@type": "WebPage", "name": "Hello World"}');
 });
+
+it('strips a markdown code fence the model wrapped around the json', function () {
+    fakePrismText("```json\n{\"@context\": \"https://schema.org\", \"@type\": \"WebPage\"}\n```");
+
+    expect(transformLdJson()->transformationResult->result)
+        ->toBe('{"@context": "https://schema.org", "@type": "WebPage"}');
+});
+
+it('rejects output that is not valid json instead of storing it', function () {
+    fakePrismText("{'@context': 'https://schema.org', '@type': 'WebPage'}");
+
+    transformLdJson();
+})->throws(InvalidTransformationResult::class);

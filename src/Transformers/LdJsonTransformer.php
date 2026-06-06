@@ -4,6 +4,7 @@ namespace Spatie\LaravelUrlAiTransformer\Transformers;
 
 use Illuminate\Support\Str;
 use Prism\Prism\Facades\Prism;
+use Spatie\LaravelUrlAiTransformer\Exceptions\InvalidTransformationResult;
 use Spatie\LaravelUrlAiTransformer\Support\Config;
 
 class LdJsonTransformer extends Transformer
@@ -15,7 +16,28 @@ class LdJsonTransformer extends Transformer
             ->withPrompt($this->getPrompt())
             ->asText();
 
-        $this->transformationResult->result = $response->text;
+        $json = $this->extractJson($response->text);
+
+        if (! json_validate($json)) {
+            throw InvalidTransformationResult::notValidJson($this->url);
+        }
+
+        $this->transformationResult->result = $json;
+    }
+
+    protected function extractJson(string $text): string
+    {
+        $text = trim($text);
+
+        if (! str_starts_with($text, '```')) {
+            return $text;
+        }
+
+        return Str::of($text)
+            ->after("\n")
+            ->beforeLast('```')
+            ->trim()
+            ->toString();
     }
 
     public function getPrompt(): string
